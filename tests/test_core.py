@@ -91,6 +91,31 @@ class StageTests(unittest.TestCase):
         self.assertIsInstance(Words(("a",)).items, tuple)
         self.assertIsInstance(SortedLines(()).items, tuple)
 
+    def test_reverse_sort_stability_duplicates_and_empty(self):
+        seen = []
+        sorter = Alphabetizer(seen.append, reverse=True)
+        for text in ["a", "Straße", "STRASSE", "strasse", "z", "Straße"]:
+            sorter.on_shift(Shift(text))
+        self.assertEqual(seen, [])
+        sorter.on_complete(InputComplete())
+        self.assertEqual(seen, [SortedLines(
+            ("z", "Straße", "STRASSE", "strasse", "Straße", "a"))])
+        seen.clear()
+        Alphabetizer(seen.append, reverse=True).on_complete(InputComplete())
+        self.assertEqual(seen, [SortedLines(())])
+
+    def test_run_reverse_and_default_isolation(self):
+        lines = ["a A", "A a", "Straße", "STRASSE", "z", "x x"]
+        descending, default, explicit = StringIO(), StringIO(), StringIO()
+        run(lines, descending, reverse=True)
+        run(lines, default)
+        run(lines, explicit, reverse=False)
+        self.assertEqual(descending.getvalue(), "\n".join(
+            ["z", "x x", "x x", "Straße", "STRASSE", "a A", "A a", "A a", "a A", ""]))
+        self.assertEqual(default.getvalue(), "\n".join(
+            ["a A", "A a", "A a", "a A", "Straße", "STRASSE", "x x", "x x", "z", ""]))
+        self.assertEqual(default.getvalue(), explicit.getvalue())
+
     def test_output(self):
         sink = StringIO()
         output = TextOutput(sink)

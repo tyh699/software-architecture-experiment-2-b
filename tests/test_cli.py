@@ -33,10 +33,11 @@ class CliTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(output.read_bytes(), expected)
 
-    def socket_result(self, payload, output, close_write):
+    def socket_result(self, payload, output, close_write, *, reverse=False):
         process = subprocess.Popen(
             [sys.executable, "-m", "kwic", "--listen", "127.0.0.1", "0",
-             "--output", str(output)], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+             "--output", str(output), *(["--reverse"] if reverse else [])],
+            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             with ThreadPoolExecutor(max_workers=1) as executor:
                 ready = executor.submit(process.stderr.readline)
@@ -82,6 +83,30 @@ class CliTests(unittest.TestCase):
     def test_empty_socket(self):
         with TemporaryDirectory() as directory:
             self.assertEqual(self.socket_result(b"", Path(directory) / "out", True), b"")
+
+    def test_reverse_file_socket_and_default_bytes(self):
+        payload = ("\ufeffa\u2003A\r\nA a\nStraße\nSTRASSE\nx x\nz").encode()
+        ascending = "\n".join([
+            "a A", "A a", "A a", "a A", "Straße", "STRASSE", "x x", "x x", "z", ""]).encode()
+        descending = "\n".join([
+            "z", "x x", "x x", "Straße", "STRASSE", "a A", "A a", "A a", "a A", ""]).encode()
+        cases = [(payload, False, ascending), (payload, True, descending)]
+        for empty in [b"", b"\xef\xbb\xbf", "\ufeff \t\r\n\u2003".encode()]:
+            cases.append((empty, True, b""))
+        with TemporaryDirectory() as directory:
+            source, output = Path(directory) / "in", Path(directory) / "out"
+            for data, reverse, expected in cases:
+                with self.subTest(data=data, reverse=reverse):
+                    source.write_bytes(data)
+                    output.write_bytes(b"stale output")
+                    flags = ["--reverse"] if reverse else []
+                    result = self.cli("--input", source, "--output", output, *flags)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(output.read_bytes(), expected)
+                    for close_write in [True, False]:
+                        with self.subTest(close_write=close_write):
+                            actual = self.socket_result(data, output, close_write, reverse=reverse)
+                            self.assertEqual(actual, expected)
 
     def test_cli_errors(self):
         for args in [[], ["--input", "x", "--listen", "127.0.0.1", "1", "--output", "x"],

@@ -13,11 +13,11 @@ from .sort import Alphabetizer
 from .output import TextOutput
 
 
-def run(lines: Iterable[str], sink: TextIO) -> None:
+def run(lines: Iterable[str], sink: TextIO, *, reverse: bool = False) -> None:
     bus = EventBus()
     normalizer = Normalizer(bus.publish)
     shifter = CircularShifter(bus.publish)
-    alphabetizer = Alphabetizer(bus.publish)
+    alphabetizer = Alphabetizer(bus.publish, reverse=reverse)
     output = TextOutput(sink)
     bus.subscribe(RawLine, normalizer.on_line)
     bus.subscribe(Words, shifter.on_words)
@@ -33,6 +33,8 @@ def main(argv: list[str] | None = None) -> int:
     source.add_argument("--input", metavar="PATH")
     source.add_argument("--listen", nargs=2, metavar=("HOST", "PORT"))
     parser.add_argument("--output", required=True, metavar="PATH")
+    parser.add_argument("--reverse", action="store_true",
+                        help="sort by str.casefold in descending order, preserving ties")
     args = parser.parse_args(argv)
     if args.listen:
         try:
@@ -58,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
                     connection.makefile("r", encoding="utf-8-sig", newline=None))
             sink = resources.enter_context(
                 open(args.output, "w", encoding="utf-8", newline=chr(10)))
-            run(lines, sink)
+            run(lines, sink, reverse=args.reverse)
         return 0
     except (OSError, UnicodeError) as error:
         print(f"kwic: {error}", file=sys.stderr)
